@@ -1,43 +1,44 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { supabase } from "@/lib/supabase";
-import { Bell } from "lucide-react"; // Ikon lonceng untuk notifikasi
-import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useRouter } from "next/navigation";
+import { supabase } from "@/lib/supabase";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Button } from "@/components/ui/button";
+import { Bell, LogOut } from "lucide-react";
+import Link from "next/link";
+import { toast } from "sonner";
 
-// Tipe data Tiket sesuai skema database kita
 type Ticket = {
-  id: string;
-  created_at: string;
+  id: number;
   kategori: string;
   deskripsi: string;
   lokasi: string;
   status: string;
+  created_at: string;
+  remote_id: string;
+  pelapor_email?: string;
 };
 
 export default function DashboardIT() {
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [loading, setLoading] = useState(true);
-  const [isAuthorized, setIsAuthorized] = useState(false); // State baru untuk satpam
+  const [isAuthorized, setIsAuthorized] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
+  
   const router = useRouter();
 
   useEffect(() => {
     const checkAuthAndFetchTickets = async () => {
       setLoading(true);
-
-      // 1. Cek apakah ada yang sedang login?
       const { data: { user } } = await supabase.auth.getUser();
       
       if (!user) {
-        // Kalau tidak ada yang login, tendang ke halaman login
-        router.push("/login"); 
+        router.push("/login");
         return;
       }
 
-      // 2. Cek apakah yang login punya jabatan "it" di tabel profiles?
       const { data: profile } = await supabase
         .from("profiles")
         .select("role")
@@ -45,13 +46,10 @@ export default function DashboardIT() {
         .single();
 
       if (profile?.role !== "it") {
-        // Kalau bukan IT, larang masuk dan tendang ke halaman depan
-        alert("Akses Ditolak: Halaman ini khusus Tim IT.");
-        router.push("/"); 
+        router.push("/");
         return;
       }
 
-      // 3. Jika lolos sensor (User adalah IT), izinkan masuk dan ambil data tiket
       setIsAuthorized(true);
 
       const { data, error } = await supabase
@@ -62,110 +60,150 @@ export default function DashboardIT() {
       if (!error && data) {
         setTickets(data);
       }
-      
       setLoading(false);
     };
 
     checkAuthAndFetchTickets();
+
+    const ticketSubscription = supabase
+      .channel('custom-all-channel')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'tickets' },
+        (payload) => {
+          if (payload.eventType === 'INSERT') {
+            const newTicket = payload.new as Ticket;
+            setTickets((prev) => [newTicket, ...prev]);
+            setUnreadCount((prev) => prev + 1);
+            toast.info("Ada tiket laporan baru masuk!");
+          }
+          if (payload.eventType === 'UPDATE') {
+            const updatedTicket = payload.new as Ticket;
+            setTickets((prev) => 
+              prev.map((t) => t.id === updatedTicket.id ? updatedTicket : t)
+            );
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(ticketSubscription);
+    };
   }, [router]);
 
-  // Layar loading sementara saat satpam sedang mengecek KTP
-  if (!isAuthorized) {
-    return (
-      <div className="min-h-screen bg-gray-100 flex items-center justify-center">
-        <p className="text-gray-500 animate-pulse">Memverifikasi akses keamanan...</p>
-      </div>
-    );
-  }
+  const handleLogout = async () => {
+    await supabase.auth.signOut();
+    router.push("/login");
+  };
 
-  // Fungsi untuk memberikan warna berbeda pada badge status
-  const getStatusBadge = (status: string) => {
-    switch (status.toLowerCase()) {
-      case "open":
-        return <Badge variant="destructive">Open</Badge>; // Merah
-      case "in progress":
-        return <Badge className="bg-yellow-500 hover:bg-yellow-600 text-black">In Progress</Badge>; // Kuning
-      case "resolved":
-        return <Badge className="bg-green-600 hover:bg-green-700">Resolved</Badge>; // Hijau
-      default:
-        return <Badge variant="secondary">{status}</Badge>;
+  const updateTicketStatus = async (id: number, newStatus: string) => {
+    const { error } = await supabase
+      .from("tickets")
+      .update({ status: newStatus })
+      .eq("id", id);
+      
+    if (!error) {
+      toast.success("Status tiket berhasil diubah");
+    } else {
+      toast.error("Gagal mengubah status");
     }
   };
 
-  // Fungsi mengubah timestamp menjadi format waktu yang rapi (WIB)
-  const formatTanggal = (dateString: string) => {
-    return new Date(dateString).toLocaleDateString("id-ID", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    }) + " WIB";
-  };
+  if (!isAuthorized || loading) return <p className="p-8 text-center text-gray-500 animate-pulse">Memuat Dashboard IT...</p>;
 
   return (
-    <div className="min-h-screen bg-gray-100 flex flex-col">
-      {/* HEADER SIMPEL */}
-      <header className="bg-white shadow-sm sticky top-0 z-10 border-b">
-        <div className="max-w-[1600px] mx-auto px-6 py-4 flex items-center justify-between">
-          <h1 className="text-2xl font-bold text-gray-900">Dashboard IT - Mohef Ticketing</h1>
-          <div className="relative cursor-pointer hover:text-blue-600">
-            <Bell size={24} />
-            {/* Lencana angka (sementara kita hardcode '2') */}
-            <span className="absolute -top-2 -right-2 bg-red-600 text-white text-[10px] font-bold rounded-full w-5 h-5 flex items-center justify-center">
-              2
-            </span>
+    <div className="min-h-screen bg-gray-50 p-8">
+      <div className="max-w-6xl mx-auto space-y-6">
+        
+        <header className="flex justify-between items-center bg-white p-4 rounded-xl shadow-sm border border-gray-100">
+          <h1 className="text-2xl font-bold text-gray-800">Dashboard IT - Mohef Ticketing</h1>
+          <div className="flex items-center gap-6">
+            <Link href="/users">
+              <span className="text-sm font-semibold text-blue-600 hover:underline cursor-pointer">Kelola User</span>
+            </Link>
+            
+            <div className="relative cursor-pointer hover:text-blue-600" onClick={() => setUnreadCount(0)}>
+              <Bell size={24} />
+              {unreadCount > 0 && (
+                <span className="absolute -top-2 -right-2 bg-red-600 text-white text-[10px] font-bold rounded-full w-5 h-5 flex items-center justify-center animate-bounce">
+                  {unreadCount}
+                </span>
+              )}
+            </div>
+
+            <Button variant="ghost" size="icon" onClick={handleLogout} className="text-red-500 hover:text-red-600 hover:bg-red-50">
+              <LogOut size={20} />
+            </Button>
+          </div>
+        </header>
+
+        <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+          <h2 className="text-lg font-semibold mb-4 text-gray-700">Daftar Laporan Tiket Masuk</h2>
+          
+          <div className="rounded-md border">
+            <Table>
+              <TableHeader className="bg-gray-50">
+                <TableRow>
+                  <TableHead className="w-[100px]">Waktu</TableHead>
+                  <TableHead>Kategori</TableHead>
+                  <TableHead className="w-[400px]">Deskripsi Masalah</TableHead>
+                  <TableHead>Pelapor</TableHead>
+                  <TableHead className="text-center">Aksi / Status</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {tickets.map((ticket) => (
+                  <TableRow key={ticket.id}>
+                    <TableCell className="text-xs text-gray-500 font-medium">
+                      {new Date(ticket.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} WIB
+                    </TableCell>
+                    <TableCell className="font-semibold">{ticket.kategori}</TableCell>
+                    <TableCell>
+                      <p className="text-sm text-gray-700">{ticket.deskripsi}</p>
+                      {ticket.remote_id && (
+                        <span className="inline-flex items-center mt-2 px-2 py-1 rounded bg-blue-50 text-blue-700 text-xs font-semibold">
+                          ID Remote: {ticket.remote_id}
+                        </span>
+                      )}
+                    </TableCell>
+                    
+                    <TableCell>
+                      <div className="font-medium text-blue-600">
+                        {ticket.pelapor_email || ticket.lokasi}
+                      </div>
+                    </TableCell>
+
+                    <TableCell className="text-center">
+                      <Select 
+                        value={ticket.status} 
+                        onValueChange={(value) => { updateTicketStatus(ticket.id, value); }}
+                      >
+                        <SelectTrigger 
+                          className={`w-[130px] h-8 text-xs font-semibold mx-auto ${
+                            ticket.status === "Open" 
+                              ? "bg-red-100 text-red-700 border-red-200" 
+                              : ticket.status === "In Progress"
+                              ? "bg-yellow-100 text-yellow-800 border-yellow-200"
+                              : "bg-green-100 text-green-700 border-green-200"
+                          }`}
+                        >
+                          <SelectValue placeholder="Status" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="Open">Open</SelectItem>
+                          <SelectItem value="In Progress">In Progress</SelectItem>
+                          <SelectItem value="Resolved">Resolved</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
           </div>
         </div>
-      </header>
-
-      {/* KONTEN UTAMA */}
-      <main className="flex-1 max-w-[1600px] w-full mx-auto p-6 md:p-8">
-        <Card className="shadow-lg border-none">
-          <CardHeader>
-            <CardTitle>Daftar Laporan Tiket Masuk</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {loading ? (
-              <div className="text-center py-10 text-gray-500">Memuat data tiket...</div>
-            ) : tickets.length === 0 ? (
-              <div className="text-center py-10 text-gray-500">Belum ada tiket yang dilaporkan.</div>
-            ) : (
-              <div className="border rounded-md">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="w-[180px]">Waktu Lapor</TableHead>
-                      <TableHead className="w-[150px]">Kategori</TableHead>
-                      <TableHead>Deskripsi Masalah</TableHead>
-                      <TableHead className="w-[180px]">Lokasi/Meja</TableHead>
-                      <TableHead className="w-[120px] text-center">Status</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {tickets.map((ticket) => (
-                      <TableRow key={ticket.id} className="hover:bg-gray-50 cursor-pointer">
-                        <TableCell className="font-mono text-xs text-gray-600">
-                          {formatTanggal(ticket.created_at)}
-                        </TableCell>
-                        <TableCell className="font-medium">{ticket.kategori}</TableCell>
-                        <TableCell className="max-w-md truncate" title={ticket.deskripsi}>
-                          {ticket.deskripsi}
-                        </TableCell>
-                        <TableCell>{ticket.lokasi}</TableCell>
-                        <TableCell className="text-center">
-                          {getStatusBadge(ticket.status)}
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  }
-                  </TableBody>
-                </Table>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </main>
+      </div>
     </div>
   );
 }
