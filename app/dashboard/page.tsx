@@ -3,16 +3,40 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { toast } from "sonner";
 import AppShell from "@/components/layout/app-shell";
 import { StatusSelect } from "@/components/shared/status-select";
 import { StatCard } from "@/components/shared/stat-card";
-import { Ticket, Clock, CheckCircle2, AlertTriangle, Monitor, Search, Filter } from "lucide-react";
+import {
+  Ticket,
+  Clock,
+  CheckCircle2,
+  AlertTriangle,
+  Monitor,
+  Search,
+  Filter,
+} from "lucide-react";
+import { CategoryBadge } from "@/components/shared/category-badge";
+import { Inbox } from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
 
 type Ticket = {
   id: number;
@@ -40,7 +64,9 @@ export default function DashboardIT() {
   useEffect(() => {
     const checkAuthAndFetchTickets = async () => {
       setLoading(true);
-      const { data: { user } } = await supabase.auth.getUser();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
 
       if (!user) {
         router.push("/login");
@@ -74,24 +100,24 @@ export default function DashboardIT() {
     checkAuthAndFetchTickets();
 
     const ticketSubscription = supabase
-      .channel('custom-all-channel')
+      .channel("custom-all-channel")
       .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'tickets' },
+        "postgres_changes",
+        { event: "*", schema: "public", table: "tickets" },
         (payload) => {
-          if (payload.eventType === 'INSERT') {
+          if (payload.eventType === "INSERT") {
             const newTicket = payload.new as Ticket;
             setTickets((prev) => [newTicket, ...prev]);
             setUnreadCount((prev) => prev + 1);
             toast.info("Ada tiket laporan baru masuk!");
           }
-          if (payload.eventType === 'UPDATE') {
+          if (payload.eventType === "UPDATE") {
             const updatedTicket = payload.new as Ticket;
             setTickets((prev) =>
-              prev.map((t) => t.id === updatedTicket.id ? updatedTicket : t)
+              prev.map((t) => (t.id === updatedTicket.id ? updatedTicket : t)),
             );
           }
-        }
+        },
       )
       .subscribe();
 
@@ -108,8 +134,8 @@ export default function DashboardIT() {
   const updateTicketStatus = async (id: number, newStatus: string) => {
     setTickets((prevTickets) =>
       prevTickets.map((ticket) =>
-        ticket.id === id ? { ...ticket, status: newStatus } : ticket
-      )
+        ticket.id === id ? { ...ticket, status: newStatus } : ticket,
+      ),
     );
 
     const { error } = await supabase
@@ -126,16 +152,28 @@ export default function DashboardIT() {
 
   if (!isAuthorized || loading) {
     return (
-      <div className="flex items-center justify-center min-h-screen text-muted-foreground animate-pulse">
-        Memuat Dashboard IT...
-      </div>
+      <AppShell>
+        <div className="space-y-6 p-8">
+          <Skeleton className="h-10 w-64" />
+
+          <div className="grid grid-cols-4 gap-4">
+            {[...Array(4)].map((_, i) => (
+              <Skeleton key={i} className="h-32 rounded-xl" />
+            ))}
+          </div>
+
+          <Skeleton className="h-[500px] rounded-xl" />
+        </div>
+      </AppShell>
     );
   }
 
   // Statistik tetap dihitung dari total tiket awal
   const totalTickets = tickets.length;
   const openTickets = tickets.filter((t) => t.status === "Open").length;
-  const inProgressTickets = tickets.filter((t) => t.status === "In Progress").length;
+  const inProgressTickets = tickets.filter(
+    (t) => t.status === "In Progress",
+  ).length;
   const resolvedTickets = tickets.filter((t) => t.status === "Resolved").length;
 
   // Logika Filter Client-Side (Cari berdasarkan deskripsi, kategori, pelapor, atau remote ID)
@@ -158,10 +196,11 @@ export default function DashboardIT() {
   return (
     <AppShell unreadCount={unreadCount} onLogout={handleLogout}>
       <div className="p-6 md:p-8 space-y-6 max-w-7xl mx-auto">
-        
         {/* Page Header */}
         <div>
-          <h1 className="text-2xl md:text-3xl font-bold tracking-tight">Dashboard IT</h1>
+          <h1 className="text-2xl md:text-3xl font-bold tracking-tight">
+            Dashboard IT
+          </h1>
           <p className="text-muted-foreground text-sm mt-1">
             Selamat datang kembali. Berikut ringkasan tiket hari ini.
           </p>
@@ -201,8 +240,10 @@ export default function DashboardIT() {
         {/* Modern Table Container */}
         <Card className="shadow-sm border-border/60">
           <CardHeader className="pb-3 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-            <CardTitle className="text-base font-semibold">Daftar Laporan Tiket Masuk</CardTitle>
-            
+            <CardTitle className="text-base font-semibold">
+              Daftar Laporan Tiket Masuk
+            </CardTitle>
+
             {/* Control Area: Search & Status Filter */}
             <div className="flex flex-col sm:flex-row items-center gap-2">
               <div className="relative w-full sm:w-64">
@@ -235,59 +276,110 @@ export default function DashboardIT() {
 
           <CardContent className="p-0">
             <Table>
-              <TableHeader className="bg-muted/40">
+              <TableHeader className="bg-slate-50">
                 <TableRow>
-                  <TableHead className="w-[110px]">Waktu</TableHead>
-                  <TableHead className="w-[140px]">Kategori</TableHead>
-                  <TableHead>Deskripsi Masalah</TableHead>
-                  <TableHead className="w-[180px]">Pelapor</TableHead>
-                  <TableHead className="text-center w-[160px]">Aksi / Status</TableHead>
+                  <TableHead className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    Waktu
+                  </TableHead>
+                  <TableHead className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    Kategori
+                  </TableHead>
+                  <TableHead className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    Deskripsi Masalah
+                  </TableHead>
+                  <TableHead className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    Pelapor
+                  </TableHead>
+                  <TableHead className="text-center text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    Aksi / Status
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {filteredTickets.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={5} className="h-32 text-center text-muted-foreground text-sm">
-                      Tidak ada tiket yang sesuai dengan pencarian/filter.
+                    <TableCell colSpan={5} className="h-[320px]">
+                      <div className="flex flex-col items-center justify-center gap-4">
+                        <div className="flex h-16 w-16 items-center justify-center rounded-full bg-slate-100">
+                          <Inbox className="h-8 w-8 text-slate-400" />
+                        </div>
+
+                        <div className="text-center">
+                          <h3 className="font-semibold text-slate-700">
+                            Tidak ada tiket ditemukan
+                          </h3>
+
+                          <p className="mt-1 text-sm text-slate-500">
+                            Coba ubah kata kunci pencarian atau filter status.
+                          </p>
+                        </div>
+                      </div>
                     </TableCell>
                   </TableRow>
                 ) : (
                   filteredTickets.map((ticket) => (
-                    <TableRow key={ticket.id} className="hover:bg-muted/30">
-                      <TableCell className="text-xs text-muted-foreground font-medium">
-                        {new Date(ticket.created_at).toLocaleTimeString("id-ID", {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}{" "}
-                        WIB
-                      </TableCell>
+                    <TableRow
+                      key={ticket.id}
+                      className="transition-all duration-200 hover:bg-slate-50"
+                    >
+                      <TableCell className="py-5">
+                        <div className="flex flex-col">
+                          <span className="font-semibold text-slate-700">
+                            {new Date(ticket.created_at).toLocaleTimeString(
+                              "id-ID",
+                              {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              },
+                            )}
+                          </span>
 
-                      <TableCell className="font-medium text-sm">
-                        {ticket.kategori}
+                          <span className="text-xs text-muted-foreground">
+                            WIB
+                          </span>
+                        </div>
                       </TableCell>
 
                       <TableCell>
-                        <div className="space-y-1.5">
-                          <p className="text-sm text-foreground/90">{ticket.deskripsi}</p>
+                        <CategoryBadge category={ticket.kategori} />
+                      </TableCell>
+
+                      <TableCell className="py-5">
+                        <div className="space-y-2">
+                          <p className="font-medium leading-6 text-slate-800">
+                            {ticket.deskripsi}
+                          </p>
+
                           {ticket.remote_id && (
-                            <Badge variant="secondary" className="gap-1 text-[11px] font-normal py-0.5">
-                              <Monitor className="w-3 h-3 text-primary" />
-                              ID Remote: {ticket.remote_id}
+                            <Badge
+                              variant="secondary"
+                              className="w-fit gap-1 text-[11px]"
+                            >
+                              <Monitor className="w-3 h-3" />
+                              {ticket.remote_id}
                             </Badge>
                           )}
                         </div>
                       </TableCell>
 
-                      <TableCell>
-                        <span className="text-sm font-medium text-primary">
-                          {ticket.pelapor_email || ticket.lokasi}
-                        </span>
+                      <TableCell className="py-5">
+                        <div className="flex flex-col">
+                          <span className="font-medium text-slate-800">
+                            {ticket.pelapor_email || ticket.lokasi}
+                          </span>
+
+                          <span className="text-xs text-muted-foreground">
+                            Pelapor
+                          </span>
+                        </div>
                       </TableCell>
 
                       <TableCell className="text-center">
                         <StatusSelect
                           value={ticket.status}
-                          onValueChange={(value) => updateTicketStatus(ticket.id, value)}
+                          onValueChange={(value) =>
+                            updateTicketStatus(ticket.id, value)
+                          }
                         />
                       </TableCell>
                     </TableRow>
@@ -297,7 +389,6 @@ export default function DashboardIT() {
             </Table>
           </CardContent>
         </Card>
-
       </div>
     </AppShell>
   );
